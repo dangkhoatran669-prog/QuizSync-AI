@@ -1,0 +1,1 @@
+TCP cung cấp luồng byte có thứ tự. UDP truyền datagram. Trong QuizSync, TCP quản lý phòng và UDP gửi đáp án.

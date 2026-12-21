@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/QuizSync.Shared/QuizSync.Shared.csproj" />
+  <Project Path="src/QuizSync.Game/QuizSync.Game.csproj" />
+  <Project Path="src/QuizSync.AI/QuizSync.AI.csproj" />
+  <Project Path="src/QuizSync.Server/QuizSync.Server.csproj" />
+  <Project Path="src/QuizSync.Client/QuizSync.Client.csproj" />
+</Solution>

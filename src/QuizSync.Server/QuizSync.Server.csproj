@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../QuizSync.Game/QuizSync.Game.csproj" />
+    <ProjectReference Include="../QuizSync.AI/QuizSync.AI.csproj" />
+    <ProjectReference Include="../QuizSync.Shared/QuizSync.Shared.csproj" />
+  </ItemGroup>
+</Project>
