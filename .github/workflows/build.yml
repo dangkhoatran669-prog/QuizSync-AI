@@ -1,0 +1,21 @@
+name: QuizSync build
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build QuizSync.slnx -c Release
+      - shell: pwsh
+        run: |
+          $q = Get-Content samples/questions/demo.json -Raw | ConvertFrom-Json
+          if ($q.options.B -ne 'UDP' -or $q.correct -ne 'B') { throw 'Invalid demo fixture' }

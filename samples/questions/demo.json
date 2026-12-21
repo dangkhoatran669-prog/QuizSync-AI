@@ -1,0 +1,14 @@
+[
+  {
+    "questionId": 1,
+    "text": "QuizSync dùng giao thức nào để gửi đáp án?",
+    "options": {
+      "A": "TCP",
+      "B": "UDP",
+      "C": "HTTP",
+      "D": "DNS"
+    },
+    "correct": "B",
+    "explanation": "UDP truyền lượt trả lời dưới dạng datagram."
+  }
+]
