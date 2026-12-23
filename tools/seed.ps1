@@ -9,8 +9,8 @@ function CallGh {
 }
 $known = @(CallGh api "repos/$repo/milestones?state=all&per_page=100" --paginate --jq '.[].title')
 $existing = @(CallGh api "repos/$repo/issues?state=all&per_page=100" --paginate --jq '.[].title')
-$dates = @('2026-12-27','2027-01-03','2027-01-10','2027-01-17')
-for ($i=0; $i -lt 4; $i++) {
+$dates = @('2026-12-27','2027-01-03','2027-01-10','2027-01-17','2027-01-24','2027-01-29')
+for ($i=0; $i -lt $dates.Count; $i++) {
     $m = 'M' + ($i+1)
     if ($known -notcontains $m) {
         $due = $dates[$i] + 'T16:59:00Z'
