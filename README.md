@@ -1,10 +1,10 @@
 # QuizSync AI
 
-**B06 · Lập trình mạng · 21/12/2026 – 17/01/2027**
+**B06 · Lập trình mạng · 21/12/2026 – 29/01/2027**
 
 QuizSync AI là trò chơi ôn tập nhiều người qua mạng LAN. Chủ phòng đưa vào một bài học, AI soạn câu hỏi trắc nghiệm và nhận xét câu trả lời. Người chơi cùng nhận câu hỏi trên máy của mình. Server kiểm tra đáp án, tính điểm và công bố bảng xếp hạng.
 
-[Tổng quan dự án](QuizSync_Overview.md) · [Quy định đóng góp](CONTRIBUTING.md) · [Phân công](#3-phân-công-dự-kiến) · [Lộ trình](#4-lộ-trình-bốn-tuần)
+[Tổng quan dự án](QuizSync_Overview.md) · [Quy định đóng góp](CONTRIBUTING.md) · [Phân công](#3-phân-công-dự-kiến) · [Lộ trình](#4-lộ-trình-sáu-mốc)
 
 > **Giai đoạn khởi tạo.** Repo đã có cấu trúc thư mục và tài liệu làm việc. Các chức năng dưới đây là mục tiêu triển khai. Mốc đầu tiên vào **27/12** là hai máy cùng chơi được một câu hỏi mẫu từ đầu đến cuối.
 
@@ -43,21 +43,27 @@ Hai cổng trên là giá trị mặc định đề xuất. Địa chỉ server 
 
 | Thành viên | Phần phụ trách | Việc đầu tiên cần bàn giao |
 |---|---|---|
-| TV1 · [Trần Đăng Khoa](https://github.com/dangkhoatran669-prog) · Nhóm trưởng | QuizSync.Shared, QuizSync.Game và tích hợp | Chốt bản tin mẫu cùng TV2 và TV3 ngày 23/12, thống nhất luật tính điểm. |
+| TV1 · [Trần Đăng Khoa](https://github.com/dangkhoatran669-prog) · Nhóm trưởng | QuizSync.Shared, QuizSync.Game và tích hợp | Chốt bản tin mẫu cùng TV2 và TV3 ngày 24/12, thống nhất luật tính điểm. |
 | TV2 · Mạng | QuizSync.Server | Cho hai máy vào phòng, nhận UDP và ghi lý do chấp nhận hoặc từ chối đáp án. |
 | TV3 · Giao diện | QuizSync.Client | Nhập IP, vào phòng, hiển thị câu hỏi, gửi đáp án và nhận điểm từ server. |
-| TV4 · AI và kiểm thử | QuizSync.AI, samples | Bàn giao bài học và câu hỏi JSON mẫu ngày 23/12 để cả nhóm thử trước khi AI sẵn sàng. |
+| TV4 · AI và kiểm thử | QuizSync.AI, samples | Bàn giao bài học và câu hỏi JSON mẫu ngày 24/12 để cả nhóm thử trước khi AI sẵn sàng. |
 
-## 4. Lộ trình bốn tuần
+## 4. Lộ trình sáu mốc
 
-| Tuần | Hạn nghiệm thu | Cả nhóm cần trình diễn |
+| Mốc | Hạn Việt Nam | Nghiệm thu |
 |---|---|---|
-| 1 · Nền tảng | 27/12/2026 | Hai máy vào phòng qua TCP, nhận câu hỏi mẫu, gửi đáp án qua UDP và xem kết quả. |
-| 2 · Trận đấu | 03/01/2027 | Chơi hết năm câu, có AI sinh câu hỏi và nhận xét. Các máy thấy cùng bảng điểm. |
-| 3 · Demo | 10/01/2027 | Chạy thử ngày 08/01. Bốn người chơi ba trận liên tiếp, lưu log và bản bắt gói. Chốt tính năng. |
-| 4 · Bàn giao | 17/01/2027 | Máy khác chạy được theo hướng dẫn. Hoàn tất sửa lỗi, báo cáo, slide, video và tổng duyệt. |
+| [M1](https://github.com/dangkhoatran669-prog/QuizSync-AI/milestone/1) | 27/12/2026 | Hai máy vào một phòng TCP, nhận câu mẫu, gửi UDP và xem điểm. |
+| [M2](https://github.com/dangkhoatran669-prog/QuizSync-AI/milestone/2) | 03/01/2027 | Chơi đủ 5 câu, chống chấm trùng và chạy test tự động. |
+| [M3](https://github.com/dangkhoatran669-prog/QuizSync-AI/milestone/3) | 10/01/2027 | Ghép 08/01, 4 người chơi 3 trận. Kiểm tra REST, đăng nhập và AI dự phòng. |
+| [M4](https://github.com/dangkhoatran669-prog/QuizSync-AI/milestone/4) | 17/01/2027 | Beta trên máy mới, TLS và phiên UDP, thử công cụ 50 client. |
+| [M5](https://github.com/dangkhoatran669-prog/QuizSync-AI/milestone/5) | 24/01/2027 | Đo 50 phiên đồng thời, đồng bộ, gói trễ và trùng, công bằng. |
+| [M6](https://github.com/dangkhoatran669-prog/QuizSync-AI/milestone/6) | 29/01/2027 | Đủ 5 thành phần, thử ZIP trên máy khác và tổng duyệt 10–15 phút. |
 
-Từ 18/01 đến buổi học cuối ngày 26/01, nhóm dành thời gian xử lý phát sinh và tập bảo vệ.
+**30/01–01/02** dành cho sửa lỗi và diễn tập. Ngày bảo vệ chờ giảng viên xác nhận. Sau góp ý kiểm lại hồ sơ trước hạn Moodle **23h59 ngày 15/02/2027**.
+
+[Phân công và 28 Issue](docs/roadmap.md) · [Checklist](docs/acceptance-criteria.md)
+
+Bản nghiệm thu có REST/HTTPS cho đăng nhập, TLS cho TCP và xác thực riêng cho UDP. Đo tải với ít nhất 50 client mô phỏng, tách khỏi demo 4 người.
 
 ## 5. Kiểm thử và báo cáo kỹ thuật
 
