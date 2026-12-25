@@ -18,11 +18,46 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet build QuizSync.slnx -c Release
-      - shell: pwsh
+
+      - name: Build solution
+        run: dotnet build QuizSync.slnx -c Release
+
+      - name: Validate demo questions
+        shell: pwsh
         run: |
-          $q = Get-Content samples/questions/demo.json -Raw | ConvertFrom-Json
-          if ($q.options.B -ne 'UDP' -or $q.correct -ne 'B') { throw 'Invalid demo fixture' }
+          $q = @(Get-Content samples/questions/demo.json -Raw | ConvertFrom-Json)
+
+          if ($q.Count -ne 5) {
+            throw 'Demo must contain exactly 5 questions'
+          }
+
+          foreach ($item in $q) {
+            if ([string]::IsNullOrWhiteSpace($item.text)) {
+              throw 'Question text is missing'
+            }
+
+            if ($item.options.A -eq $null -or
+                $item.options.B -eq $null -or
+                $item.options.C -eq $null -or
+                $item.options.D -eq $null) {
+              throw 'Question options are incomplete'
+            }
+
+            if ($item.correct -notin @('A', 'B', 'C', 'D')) {
+              throw 'Invalid correct answer'
+            }
+
+            if ([string]::IsNullOrWhiteSpace($item.explanation)) {
+              throw 'Question explanation is missing'
+            }
+          }
+
+          if ($q[0].options.B -ne 'UDP' -or $q[0].correct -ne 'B') {
+            throw 'Invalid first demo question'
+          }
+
+          Write-Host 'Demo questions validation passed.'
