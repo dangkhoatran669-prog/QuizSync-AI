@@ -1,4 +1,3 @@
-
 using QuizSync.AI;
 
 System.Console.WriteLine("QuizSync Server setup OK.");
@@ -30,7 +29,13 @@ try
     string questions =
         await generator.GenerateAsync(sourceText);
 
-    System.Console.WriteLine("AI tao cau hoi thanh cong.");
+    if (!QuizValidator.Validate(questions, out string error))
+    {
+        System.Console.WriteLine("AI tra ve du lieu khong hop le: " + error);
+        return;
+    }
+
+    System.Console.WriteLine("AI tao 5 cau hoi hop le.");
     System.Console.WriteLine(questions);
 }
 catch (Exception ex)
