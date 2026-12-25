@@ -1,6 +1,9 @@
+
+using System;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace QuizSync.AI;
 
@@ -23,36 +26,35 @@ public class GeminiQuizGenerator
         if (string.IsNullOrWhiteSpace(_apiKey))
             throw new InvalidOperationException("API key khong hop le.");
 
-        string prompt = $"""
-        Dua vao tai lieu sau, hay tao dung 5 cau hoi trac nghiem.
+        string prompt = $$"""
+            Dua vao tai lieu sau, hay tao dung 5 cau hoi trac nghiem.
+            Yeu cau:
+            - Moi cau co 4 lua chon A, B, C, D.
+            - Moi cau chi co mot dap an dung.
+            - Co loi giai thich cho tung cau.
+            - Noi dung phai dua tren tai lieu nguon.
+            - Khong tu bia thong tin.
 
-        Yeu cau:
-        - Moi cau co 4 lua chon A, B, C, D.
-        - Moi cau chi co mot dap an dung.
-        - Co loi giai thich cho tung cau.
-        - Noi dung phai dua tren tai lieu nguon.
-        - Khong tu bia thong tin.
+            Chi tra ve JSON hop le theo cau truc:
+            {
+              "questions": [
+                {
+                  "text": "Noi dung cau hoi",
+                  "options": {
+                    "A": "Lua chon A",
+                    "B": "Lua chon B",
+                    "C": "Lua chon C",
+                    "D": "Lua chon D"
+                  },
+                  "correct": "A",
+                  "explanation": "Giai thich dap an"
+                }
+              ]
+            }
 
-        Chi tra ve JSON hop le theo cau truc:
-        {{
-          "questions": [
-            {{
-              "text": "Noi dung cau hoi",
-              "options": {{
-                "A": "Lua chon A",
-                "B": "Lua chon B",
-                "C": "Lua chon C",
-                "D": "Lua chon D"
-              }},
-              "correct": "A",
-              "explanation": "Giai thich dap an"
-            }}
-          ]
-        }}
-
-        Tai lieu nguon:
-        {sourceText}
-        """;
+            Tai lieu nguon:
+            {{sourceText}}
+            """;
 
         var requestBody = new
         {
