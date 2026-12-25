@@ -1,4 +1,5 @@
-using System.Net.Http.Headers;
+
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 
@@ -15,6 +16,9 @@ public class GeminiQuizGenerator
 
     public async Task<string> GenerateAsync(string sourceText)
     {
+        if (string.IsNullOrWhiteSpace(sourceText))
+            throw new ArgumentException("Tai lieu nguon khong duoc rong.");
+
         string? apiKey =
             Environment.GetEnvironmentVariable("GEMINI_API_KEY");
 
@@ -23,13 +27,33 @@ public class GeminiQuizGenerator
                 "Chua cau hinh GEMINI_API_KEY.");
 
         string prompt = $"""
-        Dựa vào tài liệu sau, hãy tạo đúng 5 câu hỏi trắc nghiệm.
-        Mỗi câu có 4 lựa chọn A, B, C, D.
-        Mỗi câu chỉ có một đáp án đúng.
-        Có lời giải thích ngắn.
-        Chỉ trả về JSON hợp lệ, không thêm Markdown.
+        Dua vao tai lieu sau, hay tao dung 5 cau hoi trac nghiem.
 
-        Tài liệu:
+        Yeu cau:
+        - Moi cau co 4 lua chon A, B, C, D.
+        - Moi cau chi co mot dap an dung.
+        - Co loi giai thich cho tung cau.
+        - Noi dung phai dua tren tai lieu nguon.
+        - Khong tu bia thong tin.
+
+        Chi tra ve JSON hop le theo cau truc:
+        {{
+          "questions": [
+            {{
+              "text": "Noi dung cau hoi",
+              "options": {{
+                "A": "Lua chon A",
+                "B": "Lua chon B",
+                "C": "Lua chon C",
+                "D": "Lua chon D"
+              }},
+              "correct": "A",
+              "explanation": "Giai thich dap an"
+            }}
+          ]
+        }}
+
+        Tai lieu nguon:
         {sourceText}
         """;
 
@@ -73,11 +97,17 @@ public class GeminiQuizGenerator
 
         using var document = JsonDocument.Parse(responseText);
 
-        return document.RootElement
+        string result = document.RootElement
             .GetProperty("candidates")[0]
             .GetProperty("content")
             .GetProperty("parts")[0]
             .GetProperty("text")
             .GetString()!;
+
+        if (!QuizValidator.Validate(result, out string error))
+            throw new InvalidOperationException(
+                "Ket qua AI khong hop le: " + error);
+
+        return result;
     }
 }
