@@ -9,6 +9,54 @@
       "D": "DNS"
     },
     "correct": "B",
-    "explanation": "UDP truyền lượt trả lời dưới dạng datagram."
+    "explanation": "UDP được sử dụng để gửi đáp án."
+  },
+  {
+    "questionId": 2,
+    "text": "Giao thức nào được QuizSync sử dụng để quản lý phòng?",
+    "options": {
+      "A": "UDP",
+      "B": "DNS",
+      "C": "TCP",
+      "D": "HTTP"
+    },
+    "correct": "C",
+    "explanation": "TCP được sử dụng để quản lý phòng."
+  },
+  {
+    "questionId": 3,
+    "text": "TCP cung cấp kiểu truyền dữ liệu nào?",
+    "options": {
+      "A": "Luồng byte có thứ tự",
+      "B": "Datagram",
+      "C": "Tên miền",
+      "D": "Địa chỉ IP"
+    },
+    "correct": "A",
+    "explanation": "TCP cung cấp luồng byte có thứ tự."
+  },
+  {
+    "questionId": 4,
+    "text": "UDP truyền dữ liệu dưới dạng nào?",
+    "options": {
+      "A": "Luồng byte",
+      "B": "Datagram",
+      "C": "Tệp văn bản",
+      "D": "Tên miền"
+    },
+    "correct": "B",
+    "explanation": "UDP truyền dữ liệu dưới dạng datagram."
+  },
+  {
+    "questionId": 5,
+    "text": "Cặp giao thức nào được sử dụng đúng trong QuizSync?",
+    "options": {
+      "A": "TCP gửi đáp án, UDP quản lý phòng",
+      "B": "TCP quản lý phòng, UDP gửi đáp án",
+      "C": "TCP và DNS cùng gửi đáp án",
+      "D": "HTTP quản lý phòng, DNS gửi đáp án"
+    },
+    "correct": "B",
+    "explanation": "QuizSync dùng TCP quản lý phòng và UDP gửi đáp án."
   }
 ]
