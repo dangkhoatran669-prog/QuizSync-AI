@@ -1,11 +1,18 @@
+
 name: QuizSync build
+
 on:
   pull_request:
     branches: [develop, main]
   push:
-    branches: [develop, main]
+    branches:
+      - develop
+      - main
+      - 'feature/**'
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: windows-latest
