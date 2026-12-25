@@ -1,4 +1,3 @@
-
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -8,10 +7,12 @@ namespace QuizSync.AI;
 public class GeminiQuizGenerator
 {
     private readonly HttpClient _httpClient;
+    private readonly string _apiKey;
 
-    public GeminiQuizGenerator(HttpClient httpClient)
+    public GeminiQuizGenerator(HttpClient httpClient, string apiKey)
     {
         _httpClient = httpClient;
+        _apiKey = apiKey;
     }
 
     public async Task<string> GenerateAsync(string sourceText)
@@ -19,12 +20,8 @@ public class GeminiQuizGenerator
         if (string.IsNullOrWhiteSpace(sourceText))
             throw new ArgumentException("Tai lieu nguon khong duoc rong.");
 
-        string? apiKey =
-            Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-
-        if (string.IsNullOrWhiteSpace(apiKey))
-            throw new InvalidOperationException(
-                "Chua cau hinh GEMINI_API_KEY.");
+        if (string.IsNullOrWhiteSpace(_apiKey))
+            throw new InvalidOperationException("API key khong hop le.");
 
         string prompt = $"""
         Dua vao tai lieu sau, hay tao dung 5 cau hoi trac nghiem.
@@ -75,13 +72,11 @@ public class GeminiQuizGenerator
             }
         };
 
-        string url =
+        const string url =
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
 
-        using var request = new HttpRequestMessage(
-            HttpMethod.Post, url);
-
-        request.Headers.Add("x-goog-api-key", apiKey);
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.Headers.Add("x-goog-api-key", _apiKey);
 
         request.Content = new StringContent(
             JsonSerializer.Serialize(requestBody),
@@ -89,9 +84,7 @@ public class GeminiQuizGenerator
             "application/json");
 
         using var response = await _httpClient.SendAsync(request);
-
-        string responseText =
-            await response.Content.ReadAsStringAsync();
+        string responseText = await response.Content.ReadAsStringAsync();
 
         response.EnsureSuccessStatusCode();
 
