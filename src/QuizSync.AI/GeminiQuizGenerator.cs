@@ -75,7 +75,7 @@ public class GeminiQuizGenerator
         };
 
         const string url =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
         request.Headers.Add("x-goog-api-key", _apiKey);
@@ -88,7 +88,11 @@ public class GeminiQuizGenerator
         using var response = await _httpClient.SendAsync(request);
         string responseText = await response.Content.ReadAsStringAsync();
 
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Gemini API loi {(int)response.StatusCode}: {responseText}");
+        }
 
         using var document = JsonDocument.Parse(responseText);
 
