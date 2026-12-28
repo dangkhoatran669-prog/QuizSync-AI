@@ -1,6 +1,10 @@
 <Solution>
   <Project Path="src/QuizSync.Shared/QuizSync.Shared.csproj" />
   <Project Path="src/QuizSync.Game/QuizSync.Game.csproj" />
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/UnitTests/">
+    <Project Path="tests/UnitTests/QuizSync.UnitTests.csproj" />
+  </Folder>
   <Project Path="src/QuizSync.AI/QuizSync.AI.csproj" />
   <Project Path="src/QuizSync.Server/QuizSync.Server.csproj" />
   <Project Path="src/QuizSync.Client/QuizSync.Client.csproj" />
