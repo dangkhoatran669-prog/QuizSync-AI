@@ -18,6 +18,11 @@ public sealed class GameForm : Form
         long StartAtMs,
         long DeadlineMs);
 
+    /// <summary>Bản ghi thời điểm một câu thực sự xuất hiện trên giao diện (giờ server đã hiệu chỉnh).</summary>
+    private sealed record DisplayRecord(
+        string GameId, int QuestionId, long StartAtMs, long DeadlineMs,
+        long DisplayedAtServerMs, long OffsetMs, long RttMs, long StartLatenessMs);
+
     private static readonly string[] ChoiceKeys = ["A", "B", "C", "D"];
 
     private readonly QuizConnection _connection;
@@ -31,18 +36,21 @@ public sealed class GameForm : Form
     private readonly Label _lblResult = new();
     private readonly TextBox _logBox = new();
     private readonly Button _btnLeave = new();
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 50 };
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
+    private readonly List<DisplayRecord> _displayRecords = new();
 
     private CurrentQuestion? _currentQuestion;
     private string _questionKey = "";
     private string _lastResultText = "";
     private int _displayState; // 0: chưa có câu, 1: chờ bắt đầu, 2: đang trả lời, 3: đã đóng
     private bool _answerLocked;
+    private bool _resultReceived;
+    private string _selectedChoice = "";
+    private string _shownAtText = "";
     private bool _leaving;
     private bool _fallbackClockShown;
     private bool _disconnectHandled;
-    private long? _shownOffset;
-    private long? _shownRtt;
+    private int _shownClockRound = -1;
 
     public bool BackToLoginRequested { get; private set; }
 
@@ -204,15 +212,18 @@ public sealed class GameForm : Form
         }
     }
 
-    private void OnClockSynced(long offset, long rtt)
+    private void OnClockSynced(long offset, long rtt, IReadOnlyList<ClockSample> samples)
     {
-        ShowClockSynced(offset, rtt);
-        Log($"Đồng bộ giờ: lệch {offset} ms, RTT {rtt} ms.");
+        ShowClockSynced(offset, rtt, samples.Count);
+        string rttList = samples.Count > 0
+            ? string.Join("/", samples.Select(s => s.RttMs.ToString(CultureInfo.InvariantCulture))) + " ms"
+            : "không có";
+        Log($"Đồng bộ giờ: lệch {offset} ms, RTT {rtt} ms, chọn mẫu RTT nhỏ nhất trong {samples.Count} mẫu (RTT từng mẫu: {rttList}).");
     }
 
-    private void ShowClockSynced(long offset, long rtt)
+    private void ShowClockSynced(long offset, long rtt, int sampleCount)
     {
-        _lblClock.Text = $"Giờ server đã hiệu chỉnh: lệch {offset} ms · RTT {rtt} ms";
+        _lblClock.Text = $"Giờ server đã hiệu chỉnh: lệch {offset} ms · RTT {rtt} ms · {sampleCount} mẫu";
     }
 
     private void HandleQuestion(ServerMessage message)
@@ -238,6 +249,9 @@ public sealed class GameForm : Form
             startAt,
             deadline);
         _answerLocked = false;
+        _resultReceived = false;
+        _selectedChoice = "";
+        _shownAtText = "";
         _displayState = 1;
         ResetOptions();
         _lblQuestion.Text = $"Câu {_currentQuestion.QuestionId} sắp bắt đầu...";
@@ -263,7 +277,16 @@ public sealed class GameForm : Form
     private void UpdateQuestionState(long now)
     {
         if (_currentQuestion is null) return;
-        if (_displayState == 1 && now >= _currentQuestion.StartAtMs) RevealQuestion(now);
+        if (_displayState == 1)
+        {
+            // Chưa có độ lệch giờ thì chưa thể hiện câu đúng startAtMs; chờ đo xong (hoặc hết vòng đo đầu).
+            if (!_connection.HasClockOffset && !_connection.ClockSyncFinished)
+            {
+                _lblCountdown.Text = "Đang đồng bộ giờ với server...";
+                return;
+            }
+            if (now >= _currentQuestion.StartAtMs) RevealQuestion(now);
+        }
         if (_displayState == 2 && now >= _currentQuestion.DeadlineMs) CloseQuestion();
     }
 
@@ -271,6 +294,10 @@ public sealed class GameForm : Form
     {
         var question = _currentQuestion!;
         _displayState = 2;
+        _shownAtText = FormatServerTime(now);
+        _displayRecords.Add(new DisplayRecord(
+            question.GameId, question.QuestionId, question.StartAtMs, question.DeadlineMs,
+            now, _connection.ClockOffsetMs, _connection.RttMs, now - question.StartAtMs));
         _lblQuestion.Text = question.Text;
         for (int i = 0; i < _optionButtons.Length; i++)
         {
@@ -288,19 +315,22 @@ public sealed class GameForm : Form
             }
         }
         _lblStatus.Text = "Chọn một đáp án A, B, C hoặc D.";
-        Log($"Hiển thị câu {question.QuestionId} lúc {now} (giờ server đã hiệu chỉnh).");
+        Log($"Hiển thị câu {question.QuestionId} lúc {_shownAtText} (giờ server đã hiệu chỉnh, ms {now}; startAtMs {question.StartAtMs}, trễ {(now - question.StartAtMs).ToString("+#;-#;0", CultureInfo.InvariantCulture)} ms; offset {_connection.ClockOffsetMs} ms, RTT {_connection.RttMs} ms).");
     }
 
     private void CloseQuestion()
     {
         _displayState = 3;
         foreach (var button in _optionButtons) button.Enabled = false;
-        _lblCountdown.Text = "Hết giờ";
+        _lblCountdown.Text = _shownAtText.Length > 0 ? $"Hết giờ · Hiện lúc {_shownAtText}" : "Hết giờ";
         _lblStatus.Text = _answerLocked
             ? "Hết giờ. Đang chờ kết quả từ server..."
             : "Hết giờ. Bạn chưa trả lời câu này.";
-        Log($"Đóng câu {_currentQuestion?.QuestionId} lúc {_connection.ServerNowMs} (giờ server đã hiệu chỉnh).");
+        Log($"Đóng câu {_currentQuestion?.QuestionId} lúc {FormatServerTime(_connection.ServerNowMs)} (giờ server đã hiệu chỉnh).");
     }
+
+    private static string FormatServerTime(long unixMs) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
 
     private void OnTimerTick(object? sender, EventArgs e)
     {
@@ -317,13 +347,11 @@ public sealed class GameForm : Form
 
         if (_connection.HasClockOffset)
         {
-            long offset = _connection.ClockOffsetMs;
-            long rtt = _connection.RttMs;
-            if (_shownOffset != offset || _shownRtt != rtt)
+            int round = _connection.ClockRound;
+            if (_shownClockRound != round)
             {
-                _shownOffset = offset;
-                _shownRtt = rtt;
-                OnClockSynced(offset, rtt);
+                _shownClockRound = round;
+                OnClockSynced(_connection.ClockOffsetMs, _connection.RttMs, _connection.ClockSamples);
             }
         }
         else if (_connection.ClockSyncFinished && !_fallbackClockShown)
@@ -350,7 +378,8 @@ public sealed class GameForm : Form
         else if (_displayState == 2)
         {
             double seconds = Math.Max(0, _currentQuestion.DeadlineMs - now) / 1000.0;
-            _lblCountdown.Text = $"Còn {seconds.ToString("0.0", CultureInfo.InvariantCulture)} giây";
+            string shown = _shownAtText.Length > 0 ? $" · Hiện lúc {_shownAtText}" : "";
+            _lblCountdown.Text = $"Còn {seconds.ToString("0.0", CultureInfo.InvariantCulture)} giây{shown}";
         }
     }
 
@@ -358,8 +387,17 @@ public sealed class GameForm : Form
     {
         if (sender is not Button button || _currentQuestion is null || _displayState != 2 || _answerLocked) return;
 
-        string choice = (string)button.Tag!;
         var question = _currentQuestion;
+        // Khóa theo deadlineMs bằng giờ server đã hiệu chỉnh, không chờ nhịp timer.
+        long clickedAt = _connection.ServerNowMs;
+        if (clickedAt < question.StartAtMs || clickedAt >= question.DeadlineMs)
+        {
+            CloseQuestion();
+            return;
+        }
+
+        string choice = (string)button.Tag!;
+        _selectedChoice = choice;
         _answerLocked = true;
         foreach (var option in _optionButtons) option.Enabled = false;
         button.BackColor = Color.FromArgb(198, 239, 206);
@@ -374,7 +412,7 @@ public sealed class GameForm : Form
                 : $"chưa có ACK{(result.TransportError is null ? "" : " · lỗi UDP: " + result.TransportError)}.";
             Log($"ANSWER câu {question.QuestionId}: seq {result.Seq}, gửi {result.Attempts} lần, {ackText}");
 
-            if (ReferenceEquals(question, _currentQuestion))
+            if (ReferenceEquals(question, _currentQuestion) && !_resultReceived)
                 _lblStatus.Text = DescribeAnswerResult(choice, result);
         }
         catch (Exception ex)
@@ -385,7 +423,7 @@ public sealed class GameForm : Form
         }
         finally
         {
-            if (ReferenceEquals(question, _currentQuestion) && _displayState == 3)
+            if (ReferenceEquals(question, _currentQuestion) && _displayState == 3 && !_resultReceived)
                 _lblStatus.Text = _lblStatus.Text.Replace("Đang chờ kết quả từ server...", "Chờ công bố kết quả...");
         }
     }
@@ -420,35 +458,40 @@ public sealed class GameForm : Form
         }
 
         _displayState = 3;
+        _resultReceived = true;
         foreach (var button in _optionButtons) button.Enabled = false;
-        _lblCountdown.Text = "Hết giờ";
+        _lblCountdown.Text = _shownAtText.Length > 0 ? $"Đã có kết quả · Hiện lúc {_shownAtText}" : "Đã có kết quả";
+        long resultAt = _connection.ServerNowMs;
 
         var parts = new List<string>();
         if (message.Correct.HasValue) parts.Add(message.Correct.Value ? "Đúng" : "Sai");
-        if (!string.IsNullOrEmpty(message.YourChoice)) parts.Add($"Bạn chọn: {message.YourChoice}");
+        string yourChoice = !string.IsNullOrEmpty(message.YourChoice) ? message.YourChoice : _selectedChoice;
+        if (!string.IsNullOrEmpty(yourChoice)) parts.Add($"Bạn chọn: {yourChoice}");
         if (!string.IsNullOrEmpty(message.CorrectChoice)) parts.Add($"Đáp án đúng: {message.CorrectChoice}");
         if (message.RoundScore.HasValue) parts.Add($"Điểm câu này: {(message.RoundScore.Value > 0 ? "+" : "")}{message.RoundScore.Value}");
         if (message.Score.HasValue) parts.Add($"Điểm của bạn: {message.Score.Value}");
 
         string summary = parts.Count > 0 ? string.Join(" · ", parts) : "Server đã gửi kết quả.";
         if (!string.IsNullOrWhiteSpace(message.Explanation)) summary += Environment.NewLine + "Giải thích: " + message.Explanation;
+        string shownLine = _shownAtText.Length > 0 ? $"Câu {message.QuestionId} hiện lúc {_shownAtText} (giờ server đã hiệu chỉnh)." + Environment.NewLine : "";
         _lastResultText = summary;
-        _lblResult.Text = summary;
+        _lblResult.Text = shownLine + summary;
         _lblStatus.Text = _answerLocked ? "Đã nhận kết quả từ server." : "Hết giờ. Bạn chưa trả lời câu này.";
-        Log($"RESULT câu {message.QuestionId}: {(parts.Count > 0 ? string.Join(" · ", parts) : "không có trường điểm")}.");
+        Log($"Nhận RESULT câu {message.QuestionId} lúc {FormatServerTime(resultAt)} (giờ server đã hiệu chỉnh): {(parts.Count > 0 ? string.Join(" · ", parts) : "không có trường điểm")}.");
     }
 
     private void HandleFinish(ServerMessage message)
     {
         _displayState = 3;
         foreach (var button in _optionButtons) button.Enabled = false;
-        _lblCountdown.Text = "Kết thúc";
+        _lblCountdown.Text = _shownAtText.Length > 0 ? $"Kết thúc · Hiện lúc {_shownAtText}" : "Kết thúc";
+        long finishAt = _connection.ServerNowMs;
 
         if (message.Ranking.Count == 0)
         {
             string endText = "Trận đấu đã kết thúc." + (string.IsNullOrWhiteSpace(message.Message) ? "" : " " + message.Message);
             _lblResult.Text = _lastResultText.Length > 0 ? _lastResultText + Environment.NewLine + endText : endText;
-            Log("FINISH: trận đấu kết thúc (server không gửi bảng hạng).");
+            Log($"Nhận FINISH lúc {FormatServerTime(finishAt)} (giờ server đã hiệu chỉnh): trận đấu kết thúc (server không gửi bảng hạng).");
             return;
         }
 
@@ -465,7 +508,7 @@ public sealed class GameForm : Form
         string rankingText = "Bảng hạng cuối trận: " + string.Join(" · ", lines);
         _lblResult.Text = _lastResultText.Length > 0 ? _lastResultText + Environment.NewLine + rankingText : rankingText;
         _lblStatus.Text = "Trận đấu đã kết thúc. Điểm và xếp hạng do server gửi về.";
-        Log("FINISH: " + string.Join(" | ", lines) + ".");
+        Log($"Nhận FINISH lúc {FormatServerTime(finishAt)} (giờ server đã hiệu chỉnh): " + string.Join(" | ", lines) + ".");
     }
 
     private void OnDisconnected(string reason)

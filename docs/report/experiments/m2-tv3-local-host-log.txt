@@ -1,0 +1,23 @@
+﻿[22:26:03.828] Đã tạo phòng R1 · người chơi P1 (An).
+[22:26:03.875] Danh sách người chơi (1): An (bạn) · P1.
+[22:26:04.127] Đồng bộ giờ: lệch 5000 ms, RTT 0 ms, chọn mẫu RTT nhỏ nhất trong 5 mẫu (RTT từng mẫu: 4/0/1/1/1 ms).
+[22:26:07.246] Danh sách người chơi (2): An (bạn) · P1, Binh · P2.
+[22:26:08.748] Nhận câu 1 (game G1), bắt đầu sau 1494 ms.
+[22:26:09.522] Đồng bộ giờ: lệch 5000 ms, RTT 1 ms, chọn mẫu RTT nhỏ nhất trong 5 mẫu (RTT từng mẫu: 1/1/1/1/2 ms).
+[22:26:10.288] Hiển thị câu 1 lúc 22:26:15.249 (giờ server đã hiệu chỉnh, ms 1798557975249; startAtMs 1798557975235, trễ +14 ms; offset 5000 ms, RTT 1 ms).
+[22:26:10.316] Gửi lựa chọn B cho câu 1 qua UDP.
+[22:26:10.581] ANSWER câu 1: seq 1, gửi 2 lần, ACK duplicate.
+[22:26:10.592] Nhận ACK câu 1 seq 1: duplicate.
+[22:26:14.901] Đồng bộ giờ: lệch 5000 ms, RTT 1 ms, chọn mẫu RTT nhỏ nhất trong 5 mẫu (RTT từng mẫu: 1/2/2/2/1 ms).
+[22:26:17.263] Đóng câu 1 lúc 22:26:22.262 (giờ server đã hiệu chỉnh).
+[22:26:17.421] Nhận RESULT câu 1 lúc 22:26:22.409 (giờ server đã hiệu chỉnh): Đúng · Bạn chọn: B · Đáp án đúng: B · Điểm câu này: +1 · Điểm của bạn: 1.
+[22:26:18.944] Nhận câu 2 (game G1), bắt đầu sau 1489 ms.
+[22:26:20.285] Đồng bộ giờ: lệch 5001 ms, RTT 1 ms, chọn mẫu RTT nhỏ nhất trong 5 mẫu (RTT từng mẫu: 2/1/1/1/1 ms).
+[22:26:20.458] Hiển thị câu 2 lúc 22:26:25.407 (giờ server đã hiệu chỉnh, ms 1798557985407; startAtMs 1798557985402, trễ +5 ms; offset 5001 ms, RTT 1 ms).
+[22:26:20.515] Gửi lựa chọn C cho câu 2 qua UDP.
+[22:26:20.518] ANSWER câu 2: seq 2, gửi 1 lần, ACK accepted.
+[22:26:20.525] Nhận ACK câu 2 seq 2: accepted.
+[22:26:25.672] Đồng bộ giờ: lệch 5000 ms, RTT 1 ms, chọn mẫu RTT nhỏ nhất trong 5 mẫu (RTT từng mẫu: 1/1/1/1/1 ms).
+[22:26:26.408] Đóng câu 2 lúc 22:26:31.406 (giờ server đã hiệu chỉnh).
+[22:26:26.586] Nhận RESULT câu 2 lúc 22:26:31.575 (giờ server đã hiệu chỉnh): Đúng · Bạn chọn: C · Đáp án đúng: C · Điểm câu này: +1 · Điểm của bạn: 2.
+[22:26:27.610] Nhận FINISH lúc 22:26:32.594 (giờ server đã hiệu chỉnh): #1 An – 2 điểm | #2 Binh – 0 điểm.
