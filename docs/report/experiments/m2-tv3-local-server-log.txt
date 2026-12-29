@@ -1,0 +1,72 @@
+[22:25:53.806] Mock server listening TCP 9121, UDP 9122, SKEW_MS=5000
+[22:26:03.730] TCP CREATE name=An -> WELCOME roomId=R1 playerId=P1 session=s-7***
+[22:26:03.745] TCP PING from P1 clientTimeMs=1798557963742
+[22:26:03.832] TCP PING from P1 clientTimeMs=1798557963832
+[22:26:03.926] TCP PING from P1 clientTimeMs=1798557963925
+[22:26:04.019] TCP PING from P1 clientTimeMs=1798557964018
+[22:26:04.112] TCP PING from P1 clientTimeMs=1798557964111
+[22:26:07.234] TCP JOIN name=Binh -> WELCOME roomId=R1 playerId=P2 session=s-4***
+[22:26:07.249] TCP PING from P2 clientTimeMs=1798557967245
+[22:26:07.338] TCP PING from P2 clientTimeMs=1798557967337
+[22:26:07.431] TCP PING from P2 clientTimeMs=1798557967431
+[22:26:07.525] TCP PING from P2 clientTimeMs=1798557967525
+[22:26:07.620] TCP PING from P2 clientTimeMs=1798557967619
+[22:26:08.735] GAME gui QUESTION 1: startAtMs=1798557975235 deadlineMs=1798557982235 (server now=1798557973735)
+[22:26:09.128] TCP PING from P1 clientTimeMs=1798557969128
+[22:26:09.221] TCP PING from P1 clientTimeMs=1798557969221
+[22:26:09.316] TCP PING from P1 clientTimeMs=1798557969315
+[22:26:09.410] TCP PING from P1 clientTimeMs=1798557969409
+[22:26:09.504] TCP PING from P1 clientTimeMs=1798557969503
+[22:26:10.325] UDP ANSWER P1 q=1 seq=1 choice=B recv_at=1798557975325 (start=1798557975235, deadline=1798557982235) -> accepted
+[22:26:10.325] ACK cau 1 seq 1 cua P1 bi bo co y (lan dau)
+[22:26:10.355] UDP ANSWER P2 q=1 seq=1 choice=A recv_at=1798557975355 (start=1798557975235, deadline=1798557982235) -> accepted
+[22:26:10.355] TCP ACK -> P2 q=1 seq=1 status=accepted
+[22:26:10.578] UDP ANSWER P1 q=1 seq=1 choice=B recv_at=1798557975578 (start=1798557975235, deadline=1798557982235) -> duplicate
+[22:26:10.578] TCP ACK -> P1 q=1 seq=1 status=duplicate
+[22:26:12.631] TCP PING from P2 clientTimeMs=1798557972630
+[22:26:12.723] TCP PING from P2 clientTimeMs=1798557972723
+[22:26:12.817] TCP PING from P2 clientTimeMs=1798557972816
+[22:26:12.911] TCP PING from P2 clientTimeMs=1798557972911
+[22:26:13.005] TCP PING from P2 clientTimeMs=1798557973003
+[22:26:14.513] TCP PING from P1 clientTimeMs=1798557974513
+[22:26:14.607] TCP PING from P1 clientTimeMs=1798557974606
+[22:26:14.700] TCP PING from P1 clientTimeMs=1798557974699
+[22:26:14.793] TCP PING from P1 clientTimeMs=1798557974792
+[22:26:14.886] TCP PING from P1 clientTimeMs=1798557974885
+[22:26:17.401] GAME RESULT 1 -> P1 An: answered=True choice=B score=1
+[22:26:17.401] GAME RESULT 1 -> P2 Binh: answered=True choice=A score=0
+[22:26:18.012] TCP PING from P2 clientTimeMs=1798557978012
+[22:26:18.105] TCP PING from P2 clientTimeMs=1798557978104
+[22:26:18.199] TCP PING from P2 clientTimeMs=1798557978199
+[22:26:18.293] TCP PING from P2 clientTimeMs=1798557978293
+[22:26:18.387] TCP PING from P2 clientTimeMs=1798557978386
+[22:26:18.902] GAME gui QUESTION 2: startAtMs=1798557985402 deadlineMs=1798557991402 (server now=1798557983902)
+[22:26:19.896] TCP PING from P1 clientTimeMs=1798557979894
+[22:26:19.987] TCP PING from P1 clientTimeMs=1798557979986
+[22:26:20.082] TCP PING from P1 clientTimeMs=1798557980081
+[22:26:20.174] TCP PING from P1 clientTimeMs=1798557980174
+[22:26:20.269] TCP PING from P1 clientTimeMs=1798557980268
+[22:26:20.517] UDP ANSWER P1 q=2 seq=2 choice=C recv_at=1798557985517 (start=1798557985402, deadline=1798557991402) -> accepted
+[22:26:20.517] TCP ACK -> P1 q=2 seq=2 status=accepted
+[22:26:20.849] UDP ANSWER P2 q=2 seq=2 choice=A recv_at=1798557985849 (start=1798557985402, deadline=1798557991402) -> accepted
+[22:26:20.849] TCP ACK -> P2 q=2 seq=2 status=accepted
+[22:26:23.397] TCP PING from P2 clientTimeMs=1798557983396
+[22:26:23.490] TCP PING from P2 clientTimeMs=1798557983489
+[22:26:23.583] TCP PING from P2 clientTimeMs=1798557983583
+[22:26:23.676] TCP PING from P2 clientTimeMs=1798557983675
+[22:26:23.768] TCP PING from P2 clientTimeMs=1798557983767
+[22:26:25.282] TCP PING from P1 clientTimeMs=1798557985282
+[22:26:25.376] TCP PING from P1 clientTimeMs=1798557985375
+[22:26:25.469] TCP PING from P1 clientTimeMs=1798557985468
+[22:26:25.562] TCP PING from P1 clientTimeMs=1798557985562
+[22:26:25.655] TCP PING from P1 clientTimeMs=1798557985654
+[22:26:26.570] GAME RESULT 2 -> P1 An: answered=True choice=C score=2
+[22:26:26.570] GAME RESULT 2 -> P2 Binh: answered=True choice=A score=0
+[22:26:27.571] GAME FINISH ranking=[{'rank': 1, 'playerId': 'P1', 'name': 'An', 'score': 2}, {'rank': 2, 'playerId': 'P2', 'name': 'Binh', 'score': 0}]
+[22:26:28.786] TCP PING from P2 clientTimeMs=1798557988785
+[22:26:28.880] TCP PING from P2 clientTimeMs=1798557988879
+[22:26:28.972] TCP PING from P2 clientTimeMs=1798557988971
+[22:26:29.064] TCP PING from P2 clientTimeMs=1798557989063
+[22:26:29.157] TCP PING from P2 clientTimeMs=1798557989156
+[22:26:29.494] TCP disconnected P1 An
+[22:26:29.495] TCP disconnected P2 Binh

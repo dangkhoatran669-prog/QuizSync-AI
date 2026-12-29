@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -13,6 +14,9 @@ public sealed record AnswerSendResult(int Seq, int Attempts, string? AckStatus, 
     public bool HasAck => AckStatus is not null;
 }
 
+/// <summary>Một mẫu PING/PONG: RTT đo tại client, độ lệch ước lượng và giờ server lúc nhận PONG.</summary>
+public sealed record ClockSample(long RttMs, long OffsetMs, long ServerAtReceiveMs, long LocalReceivedAtMs, long StopwatchTimestamp = 0);
+
 /// <summary>
 /// Kết nối của một người chơi tới server: TCP cho phòng chơi và ACK/RESULT,
 /// UDP cho bản tin ANSWER. Mọi lời gọi mạng đều bất đồng bộ.
@@ -22,13 +26,18 @@ public sealed class QuizConnection : IDisposable
     private const int ConnectTimeoutMs = 5000;
     private const int WelcomeTimeoutMs = 5000;
     private const int PingTimeoutMs = 1000;
+    private const int DefaultClockSamples = 5;
+    private const int ClockSyncIntervalMs = 5000;
+    private const int ClockSyncRetryMs = 1000;
 
     private readonly ConnectionSettings _settings;
     private readonly TcpClient _tcp = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly object _waiterLock = new();
+    private readonly object _clockLock = new();
     private readonly List<AckWaiter> _ackWaiters = new();
+    private IReadOnlyList<ClockSample> _clockSamples = Array.Empty<ClockSample>();
     private readonly TaskCompletionSource<ServerMessage> _welcome =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentQueue<ServerMessage> _inbox = new();
@@ -43,8 +52,11 @@ public sealed class QuizConnection : IDisposable
     private volatile bool _clockSyncFinished;
     private int _disposed;
     private int _seq;
+    private int _clockRound;
     private long _clockOffsetMs;
     private long _rttMs;
+    private long _anchorTimestamp;
+    private long _anchorServerMs;
     private volatile string? _disconnectReason;
 
     private sealed record AckWaiter(int QuestionId, int Seq, TaskCompletionSource<ServerMessage> Completion);
@@ -65,7 +77,17 @@ public sealed class QuizConnection : IDisposable
     public bool ClockSyncFinished => _clockSyncFinished;
     public long ClockOffsetMs => Interlocked.Read(ref _clockOffsetMs);
     public long RttMs => Interlocked.Read(ref _rttMs);
-    public long ServerNowMs => NowMs() + ClockOffsetMs;
+    /// <summary>Số vòng đồng bộ giờ đã hoàn tất (tăng sau mỗi lần cập nhật offset).</summary>
+    public int ClockRound => Volatile.Read(ref _clockRound);
+    /// <summary>Các mẫu PING/PONG của vòng đồng bộ giờ gần nhất.</summary>
+    public IReadOnlyList<ClockSample> ClockSamples { get { lock (_clockLock) return _clockSamples; } }
+    /// <summary>
+    /// Giờ server hiện tại: neo theo đồng hồ đơn điệu (Stopwatch) từ mốc PONG tốt nhất,
+    /// nên không bị ảnh hưởng nếu giờ hệ thống của máy bị đổi.
+    /// </summary>
+    public long ServerNowMs => _hasClockOffset
+        ? Interlocked.Read(ref _anchorServerMs) + (long)Stopwatch.GetElapsedTime(Interlocked.Read(ref _anchorTimestamp)).TotalMilliseconds
+        : NowMs();
     public bool IsConnected => !_closed;
     public string? DisconnectReason => _disconnectReason;
 
@@ -134,8 +156,8 @@ public sealed class QuizConnection : IDisposable
             throw new TimeoutException($"Server {_settings.Host}:{_settings.TcpPort} không trả lời yêu cầu tạo/vào phòng.");
         }
 
-        // Đo chênh lệch đồng hồ ở nền để không làm chậm thao tác vào phòng.
-        _ = SyncClockAsync();
+        // Đo chênh lệch đồng hồ ở nền để không làm chậm thao tác vào phòng; định kỳ đo lại khi đang chơi.
+        _ = RunClockSyncLoopAsync();
     }
 
     private async Task ReadLoopAsync()
@@ -227,26 +249,38 @@ public sealed class QuizConnection : IDisposable
         }
     }
 
-    /// <summary>
-    /// Lấy vài mẫu PING/PONG, chọn mẫu có RTT nhỏ nhất để ước lượng độ lệch
-    /// offset = giờ server - giờ máy. Không chặn UI; lỗi mạng chỉ bỏ qua mẫu.
-    /// </summary>
-    public async Task SyncClockAsync(int samples = 3, CancellationToken cancellationToken = default)
+    private async Task RunClockSyncLoopAsync()
     {
-        long bestRtt = long.MaxValue;
-        long bestOffset = 0;
+        try
+        {
+            while (!_closed && !_cts.IsCancellationRequested)
+            {
+                await SyncClockAsync(DefaultClockSamples, _cts.Token).ConfigureAwait(false);
+                int delay = _hasClockOffset ? ClockSyncIntervalMs : ClockSyncRetryMs;
+                await Task.Delay(delay, _cts.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>
+    /// Lấy nhiều mẫu PING/PONG, ghi RTT từng mẫu và chọn mẫu có RTT nhỏ nhất để ước lượng
+    /// độ lệch offset = serverTimeMs - (t0 + t1)/2. Không chặn UI; mẫu lỗi (thiếu PONG) bị bỏ qua.
+    /// </summary>
+    public async Task SyncClockAsync(int samples = DefaultClockSamples, CancellationToken cancellationToken = default)
+    {
+        var round = new List<ClockSample>();
+        ClockSample? best = null;
         try
         {
             for (int i = 0; i < samples && !_closed; i++)
             {
                 try
                 {
-                    var (rtt, offset) = await PingOnceAsync(cancellationToken).ConfigureAwait(false);
-                    if (rtt < bestRtt)
-                    {
-                        bestRtt = rtt;
-                        bestOffset = offset;
-                    }
+                    var sample = await PingOnceAsync(cancellationToken).ConfigureAwait(false);
+                    round.Add(sample);
+                    if (best is null || sample.RttMs < best.RttMs) best = sample;
                 }
                 catch (TimeoutException) { }
                 catch (OperationCanceledException) { return; }
@@ -256,10 +290,14 @@ public sealed class QuizConnection : IDisposable
                 if (i + 1 < samples) await Task.Delay(80, cancellationToken).ConfigureAwait(false);
             }
 
-            if (bestRtt == long.MaxValue) return;
-            Interlocked.Exchange(ref _clockOffsetMs, bestOffset);
-            Interlocked.Exchange(ref _rttMs, bestRtt);
+            if (best is null) return;
+            lock (_clockLock) _clockSamples = round.ToArray();
+            Interlocked.Exchange(ref _clockOffsetMs, best.OffsetMs);
+            Interlocked.Exchange(ref _rttMs, best.RttMs);
+            Interlocked.Exchange(ref _anchorServerMs, best.ServerAtReceiveMs);
+            Interlocked.Exchange(ref _anchorTimestamp, best.StopwatchTimestamp);
             _hasClockOffset = true;
+            Interlocked.Increment(ref _clockRound);
         }
         finally
         {
@@ -267,13 +305,14 @@ public sealed class QuizConnection : IDisposable
         }
     }
 
-    private async Task<(long Rtt, long Offset)> PingOnceAsync(CancellationToken ct)
+    private async Task<ClockSample> PingOnceAsync(CancellationToken ct)
     {
         var completion = new TaskCompletionSource<ServerMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         Volatile.Write(ref _pendingPong, completion);
         try
         {
             long sentAt = NowMs();
+            long sentTimestamp = Stopwatch.GetTimestamp();
             await SendLineAsync(new PingRequest(sentAt), ct).ConfigureAwait(false);
             ServerMessage pong;
             try
@@ -285,11 +324,13 @@ public sealed class QuizConnection : IDisposable
                 throw new TimeoutException("Server không trả lời PING.");
             }
 
+            long receivedTimestamp = Stopwatch.GetTimestamp();
             long receivedAt = NowMs();
             if (pong.ServerTimeMs is null) throw new IOException("PONG thiếu serverTimeMs.");
             long rtt = Math.Max(0, receivedAt - sentAt);
             long offset = pong.ServerTimeMs.Value - (sentAt + rtt / 2);
-            return (rtt, offset);
+            long serverAtReceive = pong.ServerTimeMs.Value + rtt / 2;
+            return new ClockSample(rtt, offset, serverAtReceive, receivedAt) { StopwatchTimestamp = receivedTimestamp };
         }
         finally
         {
