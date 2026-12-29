@@ -4,5 +4,6 @@
     <ProjectReference Include="../QuizSync.Game/QuizSync.Game.csproj" />
     <ProjectReference Include="../QuizSync.AI/QuizSync.AI.csproj" />
     <ProjectReference Include="../QuizSync.Shared/QuizSync.Shared.csproj" />
+    <None Include="../../samples/questions/demo.json" Link="Data/demo.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
