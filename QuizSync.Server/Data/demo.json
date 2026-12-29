@@ -1,0 +1,39 @@
+{
+  "questions": [
+    {
+      "questionId": 1,
+      "text": "QuizSync sử dụng giao thức nào để gửi đáp án?",
+      "options": { "A": "TCP", "B": "UDP", "C": "HTTP", "D": "DNS" },
+      "correctChoice": "B",
+      "explanation": "UDP được dùng để gửi đáp án trong QuizSync."
+    },
+    {
+      "questionId": 2,
+      "text": "Giao thức nào được QuizSync sử dụng để quản lý phòng?",
+      "options": { "A": "UDP", "B": "DNS", "C": "TCP", "D": "HTTP" },
+      "correctChoice": "C",
+      "explanation": "TCP quản lý phòng và các bản tin có kết nối."
+    },
+    {
+      "questionId": 3,
+      "text": "Đặc điểm nào đúng với TCP?",
+      "options": { "A": "Luồng byte có thứ tự", "B": "Không kết nối", "C": "Không đảm bảo dữ liệu", "D": "Chỉ gửi broadcast" },
+      "correctChoice": "A",
+      "explanation": "TCP cung cấp luồng byte tin cậy và có thứ tự."
+    },
+    {
+      "questionId": 4,
+      "text": "UDP truyền dữ liệu theo đơn vị nào?",
+      "options": { "A": "Luồng byte", "B": "Datagram", "C": "File", "D": "Phiên TCP" },
+      "correctChoice": "B",
+      "explanation": "UDP truyền dữ liệu theo từng datagram."
+    },
+    {
+      "questionId": 5,
+      "text": "QuizSync kết hợp TCP và UDP như thế nào?",
+      "options": { "A": "Chỉ TCP", "B": "TCP quản lý phòng, UDP gửi đáp án", "C": "Chỉ UDP", "D": "UDP quản lý phòng" },
+      "correctChoice": "B",
+      "explanation": "TCP xử lý quản lý phòng, UDP gửi đáp án nhanh."
+    }
+  ]
+}
