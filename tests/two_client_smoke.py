@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Small localhost/LAN integration smoke test for QuizSync Server M1."""
+"""Localhost/LAN integration smoke test for the real QuizSync TV2 server."""
 import argparse
 import json
 import socket
@@ -38,8 +38,9 @@ def main():
     ap.add_argument("--host", default="127.0.0.1", help="Server IPv4; use LAN IP from client PC")
     ap.add_argument("--tcp", type=int, default=9121)
     ap.add_argument("--udp", type=int, default=9122)
-    ap.add_argument("--room", default="M1TEST")
+    ap.add_argument("--room", default=None, help="Optional room code; defaults to a unique code per run")
     args = ap.parse_args()
+    args.room = args.room or ("M2" + str(int(time.time() * 1000))[-8:])
 
     c1 = TcpPeer(socket.create_connection((args.host, args.tcp), timeout=5))
     c2 = TcpPeer(socket.create_connection((args.host, args.tcp), timeout=5))
@@ -61,34 +62,87 @@ def main():
         u2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         u1.settimeout(5)
         u2.settimeout(5)
-        for udp, welcome, choice, seq in ((u1, w1, "A", 1), (u2, w2, "B", 1)):
-            payload = {
+
+        def answer_payload(welcome, question, choice, seq):
+            return {
                 "type": "ANSWER", "roomId": welcome["roomId"],
                 "sessionId": welcome["sessionId"], "playerId": welcome["playerId"],
-                "gameId": q1["gameId"], "questionId": q1["questionId"],
+                "gameId": question["gameId"], "questionId": question["questionId"],
                 "choice": choice, "seq": seq,
             }
-            udp.sendto(json.dumps(payload).encode("utf-8"), (args.host, args.udp))
+
+        # Estimate server clock from PING/PONG so this test also works across LAN machines
+        # whose local system clocks are not perfectly aligned.
+        t0 = time.time() * 1000
+        c1.send({"type": "PING", "clientTimeMs": int(t0)})
+        pong = c1.next("PONG", timeout=5)
+        t1 = time.time() * 1000
+        assert pong.get("clientTimeMs") == int(t0), f"PONG did not echo clientTimeMs: {pong}"
+        server_offset_ms = pong["serverTimeMs"] - (t0 + t1) / 2
+
+        def server_now_ms():
+            return int(time.time() * 1000 + server_offset_ms)
+
+        # If QUESTION arrives before startAtMs, verify the server rejects an early packet.
+        now_ms = server_now_ms()
+        early_tested = now_ms < q1["startAtMs"] - 20
+        if early_tested:
+            u1.sendto(json.dumps(answer_payload(w1, q1, "A", 1)).encode("utf-8"), (args.host, args.udp))
+            early_ack = c1.next("ACK")
+            assert early_ack.get("status") == "late", f"Expected late ACK before startAtMs, got {early_ack}"
+
+        # A valid TCP session with a mismatched room must receive invalid ACK.
+        wrong_room = answer_payload(w1, q1, "A", 90)
+        wrong_room["roomId"] = "WRONG-ROOM"
+        u1.sendto(json.dumps(wrong_room).encode("utf-8"), (args.host, args.udp))
+        wrong_room_ack = c1.next("ACK", timeout=5)
+        assert wrong_room_ack.get("status") == "invalid", f"Expected invalid ACK for wrong room, got {wrong_room_ack}"
+
+        wrong_player = answer_payload(w1, q1, "A", 91)
+        wrong_player["playerId"] = "not-this-session-player"
+        u1.sendto(json.dumps(wrong_player).encode("utf-8"), (args.host, args.udp))
+        wrong_player_ack = c1.next("ACK", timeout=5)
+        assert wrong_player_ack.get("status") == "invalid", f"Expected invalid ACK for player/session mismatch, got {wrong_player_ack}"
+
+        wrong_game = answer_payload(w1, q1, "A", 92)
+        wrong_game["gameId"] = "wrong-game"
+        u1.sendto(json.dumps(wrong_game).encode("utf-8"), (args.host, args.udp))
+        wrong_game_ack = c1.next("ACK", timeout=5)
+        assert wrong_game_ack.get("status") == "invalid", f"Expected invalid ACK for wrong game, got {wrong_game_ack}"
+
+        # Wait until the server-authoritative start time before sending valid answers.
+        wait_ms = q1["startAtMs"] - server_now_ms()
+        if wait_ms > 0:
+            time.sleep(wait_ms / 1000.0)
+
+        seq1 = 2 if early_tested else 1
+        u1.sendto(json.dumps(answer_payload(w1, q1, "A", seq1)).encode("utf-8"), (args.host, args.udp))
+        u2.sendto(json.dumps(answer_payload(w2, q2, "B", 1)).encode("utf-8"), (args.host, args.udp))
 
         ack1 = c1.next("ACK")
         ack2 = c2.next("ACK")
-        for ack, question in ((ack1, q1), (ack2, q2)):
+        for ack, expected_seq, question in ((ack1, seq1, q1), (ack2, 1, q2)):
             assert ack.get("status") == "accepted", f"Expected accepted ACK, got {ack}"
-            assert ack.get("seq") == 1, f"ACK Seq mismatch: {ack}"
+            assert ack.get("seq") == expected_seq, f"ACK Seq mismatch: {ack}"
             assert ack.get("questionId") == question["questionId"], f"ACK question mismatch: {ack}"
 
-        # Resend same player/question/Seq: must be ACK duplicate and never score twice.
-        duplicate_payload = {
-            "type": "ANSWER", "roomId": w1["roomId"],
-            "sessionId": w1["sessionId"], "playerId": w1["playerId"],
-            "gameId": q1["gameId"], "questionId": q1["questionId"],
-            "choice": "A", "seq": 1,
-        }
-        u1.sendto(json.dumps(duplicate_payload).encode("utf-8"), (args.host, args.udp))
-        duplicate_ack = c1.next("ACK")
-        assert duplicate_ack.get("status") == "duplicate", f"Expected duplicate ACK, got {duplicate_ack}"
-        assert duplicate_ack.get("seq") == 1
-        assert duplicate_ack.get("questionId") == q1["questionId"]
+        # Resend the exact same seq: must be duplicate.
+        same_seq_payload = answer_payload(w1, q1, "A", seq1)
+        u1.sendto(json.dumps(same_seq_payload).encode("utf-8"), (args.host, args.udp))
+        same_seq_ack = c1.next("ACK")
+        assert same_seq_ack.get("status") == "duplicate", f"Expected duplicate ACK for same seq, got {same_seq_ack}"
+
+        # A lower sequence is invalid; it must not replace the accepted answer.
+        lower_seq_payload = answer_payload(w1, q1, "B", max(0, seq1 - 1))
+        u1.sendto(json.dumps(lower_seq_payload).encode("utf-8"), (args.host, args.udp))
+        lower_seq_ack = c1.next("ACK")
+        assert lower_seq_ack.get("status") == "invalid", f"Expected invalid ACK for decreasing seq, got {lower_seq_ack}"
+
+        # Change seq but keep the same player/question: must still be duplicate.
+        changed_seq_payload = answer_payload(w1, q1, "B", seq1 + 1)
+        u1.sendto(json.dumps(changed_seq_payload).encode("utf-8"), (args.host, args.udp))
+        changed_seq_ack = c1.next("ACK")
+        assert changed_seq_ack.get("status") == "duplicate", f"Expected duplicate ACK for changed seq, got {changed_seq_ack}"
 
         result1 = c1.next("RESULT", timeout=25)
         result2 = c2.next("RESULT", timeout=25)
@@ -102,8 +156,25 @@ def main():
             assert result.get("score") == int(expected_correct), f"Unexpected first-round total score: {result}"
 
         print(f"[TEST] two clients same room={args.room}; same question={q1['questionId']}; UDP source ports distinct")
-        print(f"[CLIENT-1] question={q1['questionId']} player=SimPlayer-1 seq=1 ACK={ack1.get('status')} duplicateACK={duplicate_ack.get('status')} RESULT={result1.get('correct')} score={result1.get('score')}")
+        print(f"[CLIENT-1] question={q1['questionId']} player=SimPlayer-1 seq={seq1} ACK={ack1.get('status')} sameSeq={same_seq_ack.get('status')} changedSeq={changed_seq_ack.get('status')} RESULT={result1.get('correct')} score={result1.get('score')}")
         print(f"[CLIENT-2] question={q2['questionId']} player=SimPlayer-2 seq=1 ACK={ack2.get('status')} RESULT={result2.get('correct')} score={result2.get('score')}")
+
+        # The current question is closed after RESULT; a packet for it must be late.
+        late_payload = answer_payload(w1, q1, "A", seq1 + 2)
+        u1.sendto(json.dumps(late_payload).encode("utf-8"), (args.host, args.udp))
+        late_ack = c1.next("ACK", timeout=5)
+        assert late_ack.get("status") == "late", f"Expected late ACK after question close, got {late_ack}"
+
+        # Wait for the next QUESTION, then prove a packet for the old question is invalid.
+        next_q1 = c1.next("QUESTION", timeout=25)
+        next_q2 = c2.next("QUESTION", timeout=25)
+        assert next_q1["questionId"] == next_q2["questionId"]
+        old_payload = answer_payload(w1, q1, "A", seq1 + 3)
+        u1.sendto(json.dumps(old_payload).encode("utf-8"), (args.host, args.udp))
+        old_ack = c1.next("ACK", timeout=5)
+        assert old_ack.get("status") == "invalid", f"Expected invalid ACK for old question, got {old_ack}"
+
+        print(f"[TEST] early={early_tested} wrongRoom=invalid wrongPlayer=invalid wrongGame=invalid lowerSeq=invalid sameSeq=duplicate changedSeq=duplicate afterClose=late oldQuestion=invalid")
         print("[TEST] WELCOME session IDs received but deliberately not printed")
         u1.close(); u2.close()
     finally:

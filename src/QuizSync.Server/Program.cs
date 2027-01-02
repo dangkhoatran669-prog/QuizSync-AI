@@ -13,6 +13,11 @@ internal static class Program
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly ConcurrentDictionary<string, Room> Rooms = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, PlayerSession> Sessions = new(StringComparer.Ordinal);
+    private static readonly object AuditSync = new();
+    private static readonly string AuditPath = Environment.GetEnvironmentVariable("QUIZSYNC_AUDIT_LOG")
+        ?? Path.Combine(AppContext.BaseDirectory, "logs", $"m2-tv2-{DateTime.UtcNow:yyyyMMdd}.jsonl");
+    private static readonly bool DropFirstAckForTesting = ReadBool("QUIZSYNC_TEST_DROP_FIRST_ACK");
+    private static int _firstAckDropped;
     private static readonly QuestionBank Bank = QuestionBank.Load(
         Environment.GetEnvironmentVariable("QUIZSYNC_QUESTIONS")
         ?? Path.Combine(AppContext.BaseDirectory, "Data", "demo.json"));
@@ -32,6 +37,9 @@ internal static class Program
         Console.WriteLine($"[SERVER] UDP listening 0.0.0.0:{UdpPort}");
         Console.WriteLine($"[SERVER] Loaded {Bank.Questions.Count} TV4 demo questions.");
         Console.WriteLine("[SERVER] Session IDs are never printed to logs.");
+        Console.WriteLine($"[SERVER] Audit log: {AuditPath}");
+        if (DropFirstAckForTesting)
+            Console.WriteLine("[TEST] First accepted ACK will be suppressed once to exercise TV3 retry.");
 
         var udpTask = ReceiveUdpLoopAsync(udp);
         while (true)
@@ -89,9 +97,24 @@ internal static class Program
                             break;
                         case "PING":
                             if (session is null)
+                            {
                                 await SendRawAsync(client, new { type = "ERROR", message = "Join or create a room before PING" });
+                            }
                             else
-                                await SendAsync(session, new { type = "PONG", serverTimeMs = UtcNowMs() });
+                            {
+                                // Echo clientTimeMs so TV3 can pair each PONG with its PING sample.
+                                long? clientTimeMs = root.TryGetProperty("clientTimeMs", out var clientTimeElement)
+                                    && clientTimeElement.TryGetInt64(out var clientTimestamp)
+                                        ? clientTimestamp
+                                        : null;
+
+                                await SendAsync(session, new
+                                {
+                                    type = "PONG",
+                                    clientTimeMs,
+                                    serverTimeMs = UtcNowMs()
+                                });
+                            }
                             break;
                         case "LEAVE":
                             await SendAsync(session, new { type = "LEAVE_ACK", status = "ok" });
@@ -324,9 +347,14 @@ internal static class Program
             {
                 if (packet.PlayerId != session.PlayerId || packet.RoomId != room.RoomId)
                     status = ProtocolConstants.StatusInvalid;
-                else if (room.CurrentQuestion is null || room.QuestionLocked ||
-                         packet.GameId != room.GameId || packet.QuestionId != room.CurrentQuestion.QuestionId)
-                    status = ProtocolConstants.StatusInvalid;
+                else if (room.CurrentQuestion is null ||
+                         packet.GameId != room.GameId ||
+                         packet.QuestionId != room.CurrentQuestion.QuestionId)
+                    status = ProtocolConstants.StatusInvalid; // Sai ván hoặc câu cũ.
+                else if (room.QuestionLocked ||
+                         receivedAtMs < room.StartAtMs ||
+                         receivedAtMs >= room.DeadlineMs)
+                    status = ProtocolConstants.StatusLate; // Câu chưa mở hoặc đã hết hạn/đóng.
                 else if (packet.Seq <= 0)
                     status = ProtocolConstants.StatusInvalid;
                 else
@@ -351,6 +379,20 @@ internal static class Program
             }
 
             Log(session, packet.QuestionId.ToString(), packet.PlayerId, packet.Seq, status);
+            WriteAudit("udp_answer", room.RoomId, packet.QuestionId.ToString(), packet.PlayerId,
+                packet.Seq, status, receivedAtMs, packet.Choice);
+
+            // Chỉ bật trong buổi nghiệm thu: bỏ ACK đầu tiên của một ANSWER đã được nhận.
+            // Server vẫn ghi nhận đáp án; lần retry cùng seq sẽ nhận ACK duplicate.
+            if (status == ProtocolConstants.StatusAccepted && DropFirstAckForTesting &&
+                Interlocked.CompareExchange(ref _firstAckDropped, 1, 0) == 0)
+            {
+                Console.WriteLine($"[TEST] ACK intentionally dropped room={SafeRoom(room.RoomId)} question={packet.QuestionId} player={Short(packet.PlayerId)} seq={packet.Seq}");
+                WriteAudit("ack_suppressed_test", room.RoomId, packet.QuestionId.ToString(), packet.PlayerId,
+                    packet.Seq, status, receivedAtMs, packet.Choice);
+                continue;
+            }
+
             await SendAsync(session, new
             {
                 type = "ACK",
@@ -359,6 +401,8 @@ internal static class Program
                 status,
                 serverReceivedAtMs = receivedAtMs
             });
+            WriteAudit("ack_sent", room.RoomId, packet.QuestionId.ToString(), packet.PlayerId,
+                packet.Seq, status, receivedAtMs, packet.Choice);
         }
     }
 
@@ -391,12 +435,16 @@ internal static class Program
                 correctChoice = r?.CorrectChoice ?? question.CorrectChoice,
                 correct,
                 roundScore,
-                score = r?.TotalScore ?? 0
+                score = r?.TotalScore ?? 0,
+                explanation = string.IsNullOrWhiteSpace(question.Explanation) ? null : question.Explanation
             });
             int answerSeq;
             lock (room.Sync)
                 answerSeq = room.LastSeqByPlayerQuestion.TryGetValue((player.PlayerId, gameId, question.QuestionId), out var seq) ? seq : 0;
             Log(player, question.QuestionId.ToString(), player.PlayerId, answerSeq, correct ? "correct" : "incorrect/no-answer");
+            WriteAudit("result", room.RoomId, question.QuestionId.ToString(), player.PlayerId,
+                answerSeq, correct ? "correct" : "incorrect/no-answer", UtcNowMs(), choice,
+                roundScore, r?.TotalScore ?? 0, correct);
         }
     }
 
@@ -468,7 +516,52 @@ internal static class Program
 
     private static void Log(PlayerSession s, string questionId, string playerId, int seq, string status)
     {
-        Console.WriteLine($"[LOG] room={s.Room.RoomId} question={questionId} player={Short(playerId)} seq={seq} status={status}");
+        Console.WriteLine($"[LOG] at={UtcNowMs()} room={SafeRoom(s.Room.RoomId)} question={questionId} player={Short(playerId)} seq={seq} status={status}");
+    }
+
+    /// <summary>Ghi log JSONL để đối chiếu UDP, ACK và điểm RESULT; không lưu sessionId.</summary>
+    private static void WriteAudit(
+        string eventName, string roomId, string questionId, string playerId, int seq,
+        string status, long? serverTimeMs = null, string? choice = null,
+        int? roundScore = null, int? totalScore = null, bool? correct = null)
+    {
+        try
+        {
+            var entry = new
+            {
+                timestampUtc = DateTimeOffset.UtcNow.ToString("O"),
+                eventName,
+                room = SafeRoom(roomId),
+                questionId,
+                player = Short(playerId),
+                seq,
+                status,
+                serverTimeMs,
+                choice,
+                roundScore,
+                totalScore,
+                correct
+            };
+            string line = JsonSerializer.Serialize(entry, JsonOptions) + Environment.NewLine;
+            lock (AuditSync)
+            {
+                string? directory = Path.GetDirectoryName(AuditPath);
+                if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+                File.AppendAllText(AuditPath, line, new UTF8Encoding(false));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[AUDIT-ERROR] Could not write audit log: {ex.GetType().Name}");
+        }
+    }
+
+    private static bool ReadBool(string name)
+    {
+        string? raw = Environment.GetEnvironmentVariable(name);
+        return string.Equals(raw, "1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(raw, "yes", StringComparison.OrdinalIgnoreCase)
+            || bool.TryParse(raw, out var value) && value;
     }
 
     private static string Short(string? value) =>
@@ -543,7 +636,7 @@ internal sealed class QuestionBank
         foreach (var q in bank.Questions)
         {
             if (q.QuestionId <= 0 || !questionIds.Add(q.QuestionId) || string.IsNullOrWhiteSpace(q.Text) ||
-                q.Options is null || !"ABCD".All(q.Options.ContainsKey) ||
+                q.Options is null || !"ABCD".All(c => q.Options.ContainsKey(c.ToString())) ||
                 q.CorrectChoice is null || !"ABCD".Contains(q.CorrectChoice) || q.CorrectChoice.Length != 1)
                 throw new InvalidDataException($"Invalid or duplicate demo question id={q.QuestionId}");
             result.Questions.Add(new DemoQuestion
