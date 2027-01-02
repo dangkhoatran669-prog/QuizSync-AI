@@ -27,7 +27,9 @@ class TcpPeer:
     def next(self, wanted, timeout=20):
         deadline = time.time() + timeout
         while time.time() < deadline:
-            msg = self.read(max(1, deadline - time.time()))
+            msg = self.read(max(0.001, deadline - time.time()))
+            if msg.get("type") == "ERROR" and wanted != "ERROR":
+                raise RuntimeError(f"Expected {wanted}, got ERROR: {msg.get('message')}")
             if msg.get("type") == wanted:
                 return msg
         raise TimeoutError(f"Did not receive {wanted}")
@@ -39,6 +41,9 @@ def main():
     ap.add_argument("--tcp", type=int, default=9121)
     ap.add_argument("--udp", type=int, default=9122)
     ap.add_argument("--room", default=None, help="Optional room code; defaults to a unique code per run")
+    ap.add_argument("--drop-first-ack", action="store_true",
+                    help="Use with a fresh server started with QUIZSYNC_TEST_DROP_FIRST_ACK=1")
+    ap.add_argument("--full-match", action="store_true", help="Wait for all five questions and verify FINISH")
     args = ap.parse_args()
     args.room = args.room or ("M2" + str(int(time.time() * 1000))[-8:])
 
@@ -47,6 +52,8 @@ def main():
     try:
         c1.send({"type": "CREATE", "name": "SimPlayer-1", "roomId": args.room})
         w1 = c1.next("WELCOME")
+        c1.send({"type": "CREATE", "name": "Rejected"})
+        assert c1.next("ERROR", timeout=3).get("type") == "ERROR"
         c2.send({"type": "JOIN", "name": "SimPlayer-2", "roomId": args.room})
         w2 = c2.next("WELCOME")
 
@@ -111,18 +118,28 @@ def main():
         assert wrong_game_ack.get("status") == "invalid", f"Expected invalid ACK for wrong game, got {wrong_game_ack}"
 
         # Wait until the server-authoritative start time before sending valid answers.
-        wait_ms = q1["startAtMs"] - server_now_ms()
+        wait_ms = q1["startAtMs"] + 30 - server_now_ms()
         if wait_ms > 0:
             time.sleep(wait_ms / 1000.0)
 
         seq1 = 2 if early_tested else 1
-        u1.sendto(json.dumps(answer_payload(w1, q1, "A", seq1)).encode("utf-8"), (args.host, args.udp))
+        payload1 = json.dumps(answer_payload(w1, q1, "A", seq1)).encode("utf-8")
+        u1.sendto(payload1, (args.host, args.udp))
+        # Keep client 2 idle until we know whose first ACK was suppressed.
+        if args.drop_first_ack:
+            try:
+                c1.next("ACK", timeout=0.25)
+            except socket.timeout:
+                assert server_now_ms() < q1["deadlineMs"], "No time left for retry"
+                u1.sendto(payload1, (args.host, args.udp))
+            else:
+                raise AssertionError("Expected server to suppress the first accepted ACK")
+        ack1 = c1.next("ACK", timeout=3)
         u2.sendto(json.dumps(answer_payload(w2, q2, "B", 1)).encode("utf-8"), (args.host, args.udp))
-
-        ack1 = c1.next("ACK")
-        ack2 = c2.next("ACK")
-        for ack, expected_seq, question in ((ack1, seq1, q1), (ack2, 1, q2)):
-            assert ack.get("status") == "accepted", f"Expected accepted ACK, got {ack}"
+        ack2 = c2.next("ACK", timeout=3)
+        expected1 = "duplicate" if args.drop_first_ack else "accepted"
+        for ack, expected_seq, question, status in ((ack1, seq1, q1, expected1), (ack2, 1, q2, "accepted")):
+            assert ack.get("status") == status, f"Expected {status} ACK, got {ack}"
             assert ack.get("seq") == expected_seq, f"ACK Seq mismatch: {ack}"
             assert ack.get("questionId") == question["questionId"], f"ACK question mismatch: {ack}"
 
@@ -131,6 +148,11 @@ def main():
         u1.sendto(json.dumps(same_seq_payload).encode("utf-8"), (args.host, args.udp))
         same_seq_ack = c1.next("ACK")
         assert same_seq_ack.get("status") == "duplicate", f"Expected duplicate ACK for same seq, got {same_seq_ack}"
+
+        # Invalid choices are rejected before duplicate detection.
+        malformed = answer_payload(w1, q1, "Z", seq1)
+        u1.sendto(json.dumps(malformed).encode("utf-8"), (args.host, args.udp))
+        assert c1.next("ACK", timeout=5).get("status") == "invalid", "Bad choice was treated as duplicate"
 
         # A lower sequence is invalid; it must not replace the accepted answer.
         lower_seq_payload = answer_payload(w1, q1, "B", max(0, seq1 - 1))
@@ -175,7 +197,30 @@ def main():
         assert old_ack.get("status") == "invalid", f"Expected invalid ACK for old question, got {old_ack}"
 
         print(f"[TEST] early={early_tested} wrongRoom=invalid wrongPlayer=invalid wrongGame=invalid lowerSeq=invalid sameSeq=duplicate changedSeq=duplicate afterClose=late oldQuestion=invalid")
-        print("[TEST] WELCOME session IDs received but deliberately not printed")
+        if args.full_match:
+            # No further choices. Each player's total must stay at the first-round score.
+            ids = {q1["questionId"]}
+            for rnd in range(2, 6):
+                if rnd > 2:
+                    next_q1 = c1.next("QUESTION", timeout=25)
+                    next_q2 = c2.next("QUESTION", timeout=25)
+                assert next_q1 == next_q2 and next_q1["gameId"] == q1["gameId"]
+                assert next_q1["questionId"] not in ids
+                ids.add(next_q1["questionId"])
+                for client, prior in ((c1, result1), (c2, result2)):
+                    result = client.next("RESULT", timeout=25)
+                    assert result["questionId"] == next_q1["questionId"]
+                    assert result["score"] == prior["score"] and result["roundScore"] == 0
+            finish = c1.next("FINISH", timeout=3)
+            assert finish == c2.next("FINISH", timeout=3)
+            assert finish.get("gameId") == q1["gameId"], "FINISH is missing the current gameId"
+            assert {r["playerId"]: r["score"] for r in finish["ranking"]} == {
+                w1["playerId"]: result1["score"], w2["playerId"]: result2["score"]}
+            print("[TEST] 5 questions, matching FINISH gameId and scores")
+        for client in (c1, c2):
+            client.send({"type": "LEAVE"})
+            assert client.next("LEAVE_ACK", timeout=3).get("status") == "ok"
+        print("[TEST] invalid choice rejected, PING and LEAVE passed")
         u1.close(); u2.close()
     finally:
         c1.sock.close(); c2.sock.close()

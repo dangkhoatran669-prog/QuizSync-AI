@@ -99,18 +99,10 @@ internal static class Program
                             }
                             else
                             {
-                                // Echo clientTimeMs so TV3 can pair each PONG with its PING sample.
-                                long? clientTimeMs = root.TryGetProperty("clientTimeMs", out var clientTimeElement)
-                                    && clientTimeElement.TryGetInt64(out var clientTimestamp)
-                                        ? clientTimestamp
-                                        : null;
-
-                                await SendAsync(session, new
-                                {
-                                    type = "PONG",
-                                    clientTimeMs,
-                                    serverTimeMs = UtcNowMs()
-                                });
+                                long? clientTimeMs = root.TryGetProperty("clientTimeMs", out var sent)
+                                    && sent.ValueKind == JsonValueKind.Number && sent.TryGetInt64(out long ms)
+                                    ? ms : null;
+                                await SendAsync(session, new { type = "PONG", clientTimeMs, serverTimeMs = UtcNowMs() });
                             }
                             break;
                         case "LEAVE":
@@ -343,7 +335,8 @@ internal static class Program
             string status;
             lock (room.Sync)
             {
-                if (packet.PlayerId != session.PlayerId || packet.RoomId != room.RoomId)
+                if (packet.PlayerId != session.PlayerId || packet.RoomId != room.RoomId ||
+                    !room.Players.ContainsKey(session.PlayerId))
                     status = ProtocolConstants.StatusInvalid;
                 else if (room.CurrentQuestion is null ||
                          packet.GameId != room.GameId ||
@@ -358,17 +351,11 @@ internal static class Program
                 else
                 {
                     var seqKey = (session.PlayerId, packet.GameId, packet.QuestionId);
-                    if (room.LastSeqByPlayerQuestion.TryGetValue(seqKey, out var lastSeq))
-                    {
-                        if (packet.Seq < lastSeq)
-                            status = ProtocolConstants.StatusInvalid; // Seq giảm
-                        else if (packet.Seq == lastSeq)
-                            status = ProtocolConstants.StatusDuplicate; // cùng Seq gửi lại
-                        else
-                            status = room.Game.SubmitAnswer(packet, receivedAtMs); // GameRules từ chối đáp án thứ hai/question
-                    }
+                    if (room.LastSeqByPlayerQuestion.TryGetValue(seqKey, out var lastSeq) && packet.Seq < lastSeq)
+                        status = ProtocolConstants.StatusInvalid;
                     else
                     {
+                        // GameRules kiểm tra choice trước khi xét trùng, kể cả khi seq không đổi.
                         status = room.Game.SubmitAnswer(packet, receivedAtMs);
                         if (status == ProtocolConstants.StatusAccepted)
                             room.LastSeqByPlayerQuestion[seqKey] = packet.Seq;
@@ -462,7 +449,7 @@ internal static class Program
                     score = r.Score
                 }).ToList();
         }
-        await SendRoomAsync(room, new { type = "FINISH", roomId = room.RoomId, ranking });
+        await SendRoomAsync(room, new { type = "FINISH", gameId = room.GameId, roomId = room.RoomId, ranking });
     }
 
     private static async Task SendRosterAsync(Room room)

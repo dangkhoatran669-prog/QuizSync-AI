@@ -425,3 +425,6 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 .env
+
+# Local M1 server handoff archives
+/QuizSync_Server_M1*.zip
